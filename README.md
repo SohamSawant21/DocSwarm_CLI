@@ -18,8 +18,8 @@ DocSwarm provides a complete architecture-analysis pipeline:
 - **Classifies architectural roles** using configurable glob patterns.
 - **Evaluates declarative architectural rules**.
 - **Detects cycles, hotspots, and rule violations**.
-- **Generates deterministic JSON, Markdown, DOT, SVG, and interactive HTML artifacts**.
-- **Provides read-only architecture queries** without re-running analysis.
+- **Generates deterministic JSON, Markdown, DOT, SVG, SARIF 2.1.0, and interactive HTML artifacts**.
+- **Provides read-only architecture queries, local blast-radius impact analysis, and offline snapshot diffing** without re-running analysis.
 
 ## Key Characteristics
 
@@ -237,6 +237,7 @@ docswarm analyze D:\Projects\MyProject --fail-on-violations --min-health 80
 
 - `--fail-on-violations`: Exit with status code `1` if any architectural rule violations are detected.
 - `--min-health <0-100>`: Exit with status code `1` if the computed health score falls below the threshold.
+- `--sarif <path>`: Write an additional OASIS SARIF 2.1.0 findings file to a custom path (in addition to `.docswarm/results.sarif`).
 
 Artifacts (`.docswarm/graph.json`, `report.md`, etc.) and the terminal summary are always written before evaluating the CI gate.
 
@@ -308,13 +309,40 @@ graph.svg
 
 ## `docswarm report [path]`
 
-Regenerates the Markdown report from existing graph data.
+Regenerates the Markdown report, interactive HTML report, and `.docswarm/results.sarif` (plus an optional `--sarif <path>` copy) from existing graph data.
 
 Example:
 
 ```powershell
-docswarm report D:\Projects\MyProject
+docswarm report D:\Projects\MyProject --sarif build\docswarm.sarif
 ```
+
+---
+
+## `docswarm impact [file] [path]`
+
+Computes the deterministic reverse-dependency blast radius for a file from `.docswarm/graph.json` without re-running analysis.
+
+```powershell
+docswarm impact src\db.py D:\Projects\MyProject --max-depth 3 --json
+```
+
+- `--max-depth <N>`: Limits reverse-BFS traversal to `N` hops (`>= 1`).
+- `--json`: Emits deterministic JSON (`ImpactReport`) to `stdout` for scripting/CI.
+
+---
+
+## `docswarm diff [baseline] [current]`
+
+Compares two offline DocSwarm snapshots (workspace directories or explicit `graph.json` paths) for architectural drift.
+
+```powershell
+docswarm diff .\snapshots\v1 .\snapshots\v2 --fail-on-regression --json
+```
+
+- Tracks health score delta, added/removed files and edges, cycle changes (invariant to cycle rotation), violations, and hotspots.
+- `--fail-on-regression`: Exits with status code `1` if health score dropped, new cycles were introduced, or new rule violations were introduced.
+- `--json`: Emits deterministic JSON (`GraphDiffReport`) to `stdout` (warnings/gate failures go to `stderr`).
 
 ---
 
@@ -449,7 +477,8 @@ DocSwarm generates:
 ├── graph.dot
 ├── graph.svg
 ├── report.md
-└── interactive_report.html
+├── interactive_report.html
+└── results.sarif
 ```
 
 ### `graph.json`
@@ -485,6 +514,10 @@ The HTML report is self-contained:
 - No external CSS dependency
 - No network connection required
 - Can be opened directly in a browser
+
+### `results.sarif`
+
+Standard OASIS SARIF 2.1.0 findings report generated completely offline for rule violations (`ARCH-001`, custom rules) and circular dependencies (`ARCH-CYCLE`). Compatible with local IDE plugins such as VS Code SARIF Viewer as well as CI/CD security & quality gates (for example, via `--sarif build\docswarm.sarif`).
 
 ---
 

@@ -1,18 +1,12 @@
 from typing import List, Dict, Any, Tuple
 from pydantic import BaseModel, Field
 import networkx as nx
-from core.models import GraphModel, FileNode
+from core.models import GraphModel, FileNode, Hotspot
 from .rules import RuleEngine, RuleViolation
 
 class RoleClassification(BaseModel):
     role: str
     confidence: str
-    reason: str
-
-class Hotspot(BaseModel):
-    node: str
-    metric: str
-    value: float
     reason: str
 
 class Metrics(BaseModel):

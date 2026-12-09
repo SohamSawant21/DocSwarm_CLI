@@ -59,3 +59,81 @@ class AnalysisResult(BaseModel):
     graph: GraphModel
     analysis: Any = None # Will be ArchitectureAnalysis, use Any to avoid circular import or define it here
     parsing_report: ParsingReport = Field(default_factory=ParsingReport)
+
+
+class Hotspot(BaseModel):
+    node: str
+    metric: str
+    value: float
+    reason: str
+
+
+class ImpactedFile(BaseModel):
+    file_path: str
+    role: str
+    hop_distance: int
+    path_to_target: List[str]
+
+
+class ImpactReport(BaseModel):
+    target_file: str
+    target_role: str
+    total_files: int
+    direct_dependents_count: int
+    transitive_dependents_count: int
+    total_impacted_count: int
+    impact_percentage: float
+    impacted_roles: Dict[str, int]
+    direct_dependents: List[ImpactedFile]
+    transitive_dependents: List[ImpactedFile]
+    direct_dependencies: List[str]
+
+
+class EdgeRef(BaseModel):
+    source: str
+    target: str
+
+
+class CycleDiff(BaseModel):
+    added: List[List[str]]
+    resolved: List[List[str]]
+    unchanged_count: int
+
+
+class ViolationSummary(BaseModel):
+    rule_id: str
+    severity: str
+    message: str
+    penalty: int
+    affected_files: List[str]
+
+
+class ViolationDiff(BaseModel):
+    added: List[ViolationSummary]
+    resolved: List[ViolationSummary]
+    unchanged_count: int
+
+
+class HotspotDiff(BaseModel):
+    added: List[Hotspot]
+    resolved: List[Hotspot]
+    unchanged_count: int
+
+
+class GraphDiffReport(BaseModel):
+    baseline_schema_version: str
+    current_schema_version: str
+    baseline_analysis_state: str
+    current_analysis_state: str
+    baseline_health_score: int
+    current_health_score: int
+    health_score_delta: int
+    added_files: List[str]
+    removed_files: List[str]
+    added_edges: List[EdgeRef]
+    removed_edges: List[EdgeRef]
+    cycles: CycleDiff
+    violations: ViolationDiff
+    hotspots: HotspotDiff
+    has_regressions: bool
+    regression_reasons: List[str]

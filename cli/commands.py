@@ -1,24 +1,29 @@
 import json
 import posixpath
 from pathlib import Path
+from typing import Optional
 import typer
 from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from core.models import GraphModel
+from core.models import AnalysisResult, GraphModel, ParsingReport
 from core.engine import AnalysisService
 from architecture.analyzer import ArchitectureAnalysis
+from architecture.impact import compute_impact
+from architecture.diff import compute_graph_diff
 from reports.markdown import MarkdownReporter
 from reports.json_exporter import JSONExporter
 from reports.graphviz import GraphvizReporter
+from reports.html_reporter import HTMLReporter
+from reports.sarif_reporter import SARIFReporter
 
 app = typer.Typer(help="DocSwarm CLI for architecture analysis.")
 console = Console()
 
 
-def _normalize_file_id(file_arg: str) -> str:
+def _normalize_rel_path(file_arg: str) -> str:
     return posixpath.normpath(file_arg.replace("\\", "/"))
 
 
@@ -32,14 +37,14 @@ def get_workspace_dir(path: str) -> Path:
         raise typer.Exit(code=1)
     return target
 
-def load_graph_json(target: Path) -> tuple[GraphModel, ArchitectureAnalysis]:
-    json_path = target / ".docswarm" / "graph.json"
-    if not json_path.exists():
+
+def load_analysis_result(artifact_path: Path) -> AnalysisResult:
+    if not artifact_path.exists():
         console.print("[red]Analysis artifacts not found. Run 'docswarm analyze' first.[/red]")
         raise typer.Exit(code=1)
 
     try:
-        data = json.loads(json_path.read_text(encoding="utf-8"))
+        data = json.loads(artifact_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         console.print("[red]graph.json is corrupted or malformed.[/red]")
         raise typer.Exit(code=1)
@@ -55,10 +60,29 @@ def load_graph_json(target: Path) -> tuple[GraphModel, ArchitectureAnalysis]:
     try:
         domain_model = GraphModel.model_validate(data["graph"])
         analysis = ArchitectureAnalysis.model_validate(data["analysis"])
-        return domain_model, analysis
+        parsing_report = ParsingReport.model_validate(data.get("parsing_report") or {})
+        return AnalysisResult(
+            artifact_schema_version=schema_version,
+            docswarm_version=str(data.get("docswarm_version", "0.2.0")),
+            analysis_state=str(data.get("analysis_state", analysis.analysis_state)),
+            graph=domain_model,
+            analysis=analysis,
+            parsing_report=parsing_report,
+        )
     except (KeyError, TypeError, ValidationError) as e:
         console.print(f"[red]Malformed artifact: invalid or incomplete graph.json ({e}). Please run 'docswarm analyze' again.[/red]")
         raise typer.Exit(code=1)
+
+
+def load_graph_json(target: Path) -> tuple[GraphModel, ArchitectureAnalysis]:
+    result = load_analysis_result(target / ".docswarm" / "graph.json")
+    return result.graph, result.analysis
+
+
+def _resolve_snapshot_path(snapshot: Path) -> Path:
+    if snapshot.is_dir():
+        return snapshot / ".docswarm" / "graph.json"
+    return snapshot
 
 @app.command("analyze")
 def analyze(
@@ -74,6 +98,11 @@ def analyze(
         min=0,
         max=100,
         help="Exit with non-zero status if health score falls below this threshold.",
+    ),
+    sarif: Optional[Path] = typer.Option(
+        None,
+        "--sarif",
+        help="Write an additional OASIS SARIF 2.1.0 report to this path.",
     ),
 ):
     """
@@ -99,12 +128,14 @@ def analyze(
             file_nodes = list(domain_model.nodes.values())
 
             # 6. Reporting
-            out_dir = str(target / ".docswarm")
+            out_path = target / ".docswarm"
+            out_dir = str(out_path)
             MarkdownReporter.render(domain_model, analysis, out_dir)
             JSONExporter.export(result, out_dir)
-
-            from reports.html_reporter import HTMLReporter
             HTMLReporter.export(result, out_dir)
+            SARIFReporter().export(result, out_path / "results.sarif", allowed_root=out_path)
+            if sarif is not None:
+                SARIFReporter().export(result, sarif, allowed_root=None)
 
             dot_path = GraphvizReporter.export_dot(domain_model, analysis, out_dir)
             try:
@@ -178,7 +209,7 @@ def deps(file: str = typer.Argument(...), path: str = typer.Argument(".")):
     domain_model, _ = load_graph_json(target)
 
     # Normalize path separators and leading relative segments for lookups
-    file_id = _normalize_file_id(file)
+    file_id = _normalize_rel_path(file)
 
     if file_id not in domain_model.nodes:
         console.print(f"[red]Error: File '{file_id}' not found in the graph.[/red]")
@@ -218,7 +249,7 @@ def inspect(file: str = typer.Argument(...), path: str = typer.Argument(".")):
     domain_model, analysis = load_graph_json(target)
 
     # Normalize path separators and leading relative segments for lookups
-    file_id = _normalize_file_id(file)
+    file_id = _normalize_rel_path(file)
 
     if file_id not in domain_model.nodes:
         console.print(f"[red]Error: File '{file_id}' not found in the graph.[/red]")
@@ -271,19 +302,177 @@ def graph(path: str = typer.Argument(".")):
         raise typer.Exit(code=1)
 
 @app.command("report")
-def report(path: str = typer.Argument(".")):
+def report(
+    path: str = typer.Argument("."),
+    sarif: Optional[Path] = typer.Option(
+        None,
+        "--sarif",
+        help="Write an additional OASIS SARIF 2.1.0 report to this path.",
+    ),
+):
     """
-    Regenerate Markdown report from existing graph data.
+    Regenerate Markdown, HTML, and SARIF reports from existing graph data.
     """
     target = get_workspace_dir(path)
-    domain_model, analysis = load_graph_json(target)
+    analysis_result = load_analysis_result(target / ".docswarm" / "graph.json")
+    domain_model = analysis_result.graph
+    analysis = analysis_result.analysis
 
     try:
-        out_dir = str(target / ".docswarm")
+        out_path = target / ".docswarm"
+        out_dir = str(out_path)
         report_path = MarkdownReporter.render(domain_model, analysis, out_dir)
+        HTMLReporter.export(analysis_result, out_dir)
+        sarif_path = SARIFReporter().export(analysis_result, out_path / "results.sarif", allowed_root=out_path)
+        if sarif is not None:
+            SARIFReporter().export(analysis_result, sarif, allowed_root=None)
         console.print(f"[green]Report generated at:[/green] {report_path}")
+        console.print(f"[green]SARIF generated at:[/green] {sarif_path}")
     except Exception as e:
         console.print(f"[red]Report generation failed: {e}[/red]")
+        raise typer.Exit(code=1)
+
+
+@app.command("impact")
+def impact(
+    file: str = typer.Argument(..., help="Target file path relative to workspace root."),
+    path: Optional[Path] = typer.Argument(None, help="Target workspace directory."),
+    json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON output to stdout."),
+    max_depth: Optional[int] = typer.Option(None, "--max-depth", help="Maximum reverse-dependency hop depth."),
+):
+    """
+    Compute the local reverse-dependency blast radius for a file.
+    """
+    if max_depth is not None and max_depth < 1:
+        raise typer.BadParameter("--max-depth must be >= 1")
+
+    target = get_workspace_dir(str(path) if path is not None else ".")
+    domain_model, analysis = load_graph_json(target)
+    file_id = _normalize_rel_path(file)
+
+    try:
+        impact_report = compute_impact(domain_model, analysis, file_id, max_depth=max_depth)
+    except KeyError:
+        Console(stderr=json_output).print(f"[red]Error: File '{file_id}' not found in the graph.[/red]")
+        raise typer.Exit(code=1)
+
+    if json_output:
+        typer.echo(json.dumps(impact_report.model_dump(), indent=2, sort_keys=True))
+        return
+
+    roles_summary = ", ".join(
+        f"{role}: {count}" for role, count in impact_report.impacted_roles.items()
+    ) or "None"
+    summary = Table(title=f"Impact Analysis: {impact_report.target_file}", show_header=False)
+    summary.add_column("Metric", style="cyan")
+    summary.add_column("Value", style="magenta")
+    summary.add_row("Target Role", impact_report.target_role)
+    summary.add_row(
+        "Total Impacted",
+        f"{impact_report.total_impacted_count} / {impact_report.total_files} ({impact_report.impact_percentage}%)",
+    )
+    summary.add_row("Direct Dependents (Hop 1)", str(impact_report.direct_dependents_count))
+    summary.add_row("Transitive Dependents (Hop >= 2)", str(impact_report.transitive_dependents_count))
+    summary.add_row("Impacted Roles", roles_summary)
+    summary.add_row(
+        "Direct Dependencies",
+        ", ".join(impact_report.direct_dependencies) if impact_report.direct_dependencies else "None",
+    )
+    console.print(Panel(summary, expand=False))
+
+    all_impacted = impact_report.direct_dependents + impact_report.transitive_dependents
+    if not all_impacted:
+        console.print("[green]No internal files depend on this file.[/green]")
+        return
+
+    table = Table(title="Impacted Dependents")
+    table.add_column("Hop", style="cyan", justify="right")
+    table.add_column("File", style="green")
+    table.add_column("Role", style="yellow")
+    table.add_column("Import Path")
+    for item in all_impacted:
+        table.add_row(
+            str(item.hop_distance),
+            item.file_path,
+            item.role,
+            " -> ".join(item.path_to_target),
+        )
+    console.print(table)
+
+
+@app.command("diff")
+def diff(
+    baseline: Path = typer.Argument(..., help="Baseline workspace directory or graph.json path."),
+    current: Path = typer.Argument(..., help="Current workspace directory or graph.json path."),
+    json_output: bool = typer.Option(False, "--json", help="Emit deterministic JSON output to stdout."),
+    fail_on_regression: bool = typer.Option(
+        False,
+        "--fail-on-regression",
+        help="Exit with non-zero status if architectural regressions are detected.",
+    ),
+):
+    """
+    Compare two offline DocSwarm graph.json snapshots for architectural drift.
+    """
+    base_res = load_analysis_result(_resolve_snapshot_path(baseline))
+    curr_res = load_analysis_result(_resolve_snapshot_path(current))
+
+    if (
+        base_res.analysis.analysis_state == "bounded"
+        or curr_res.analysis.analysis_state == "bounded"
+    ):
+        Console(stderr=True).print(
+            "Warning: One or both snapshots had bounded cycle analysis; cycle diff may be incomplete."
+        )
+
+    diff_report = compute_graph_diff(base_res, curr_res)
+
+    if json_output:
+        typer.echo(json.dumps(diff_report.model_dump(), indent=2, sort_keys=True))
+    else:
+        delta = diff_report.health_score_delta
+        delta_str = f"+{delta}" if delta > 0 else str(delta)
+        summary = Table(title="Architectural Drift Diff", show_header=False)
+        summary.add_column("Metric", style="cyan")
+        summary.add_column("Delta", style="magenta")
+        summary.add_row(
+            "Health Score",
+            f"{diff_report.baseline_health_score} -> {diff_report.current_health_score} ({delta_str})",
+        )
+        summary.add_row(
+            "Files",
+            f"+{len(diff_report.added_files)} / -{len(diff_report.removed_files)}",
+        )
+        summary.add_row(
+            "Internal Edges",
+            f"+{len(diff_report.added_edges)} / -{len(diff_report.removed_edges)}",
+        )
+        summary.add_row(
+            "Cycles",
+            f"+{len(diff_report.cycles.added)} / -{len(diff_report.cycles.resolved)} (unchanged: {diff_report.cycles.unchanged_count})",
+        )
+        summary.add_row(
+            "Violations",
+            f"+{len(diff_report.violations.added)} / -{len(diff_report.violations.resolved)} (unchanged: {diff_report.violations.unchanged_count})",
+        )
+        summary.add_row(
+            "Hotspots",
+            f"+{len(diff_report.hotspots.added)} / -{len(diff_report.hotspots.resolved)} (unchanged: {diff_report.hotspots.unchanged_count})",
+        )
+        console.print(Panel(summary, expand=False))
+
+        if diff_report.has_regressions:
+            console.print("[red]Regressions Detected:[/red]")
+            for reason in diff_report.regression_reasons:
+                console.print(f"  - {reason}")
+        else:
+            console.print("[green]No architectural regressions detected.[/green]")
+
+    if fail_on_regression and diff_report.has_regressions:
+        if json_output:
+            Console(stderr=True).print(
+                f"Regression Gate Failed: {'; '.join(diff_report.regression_reasons)}"
+            )
         raise typer.Exit(code=1)
 
 @app.command("query")
