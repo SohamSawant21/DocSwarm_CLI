@@ -153,15 +153,18 @@ rules:
 ```yaml
 scanner:
   max_file_size_kb: 2048
+  use_default_excludes: true
   custom_excludes:
     - "tests/fixtures/**"
 ```
+
+When `use_default_excludes` is `true` (the default), `custom_excludes` **extends** the built-in default exclusions (`.venv`, `node_modules`, `__pycache__`, `dist`, `build`, etc.). Set `use_default_excludes: false` to replace the defaults with only `custom_excludes`.
 
 Exclusion precedence is:
 
 1. Mandatory DocSwarm safety exclusions (`.git`, `.docswarm`)
 2. `.gitignore` patterns
-3. `.docswarm.yaml` custom exclusions
+3. Built-in defaults (when `use_default_excludes: true`) + `.docswarm.yaml` `custom_excludes`
 
 ### Roles
 
@@ -223,6 +226,19 @@ The command reports:
 - Hotspots
 - Rule violations
 - Parsing/skipping information
+
+### CI Exit Gates
+
+`docswarm analyze` supports optional CI quality gates:
+
+```powershell
+docswarm analyze D:\Projects\MyProject --fail-on-violations --min-health 80
+```
+
+- `--fail-on-violations`: Exit with status code `1` if any architectural rule violations are detected.
+- `--min-health <0-100>`: Exit with status code `1` if the computed health score falls below the threshold.
+
+Artifacts (`.docswarm/graph.json`, `report.md`, etc.) and the terminal summary are always written before evaluating the CI gate.
 
 ### Analysis State
 
@@ -570,15 +586,13 @@ DocSwarm is designed for local execution:
 
 # Testing
 
-The final v0.2.0 test suite was validated with:
+Run the offline test suite with:
 
-```text
-110 passed
-2 skipped
-0 failed
+```powershell
+pytest -v
 ```
 
-The test suite covers the core scanner, parser, resolver, architecture, reporting, configuration, CLI, artifact hardening, and query functionality.
+The test suite covers the core scanner, parser, resolver, architecture, reporting, configuration, CLI, artifact hardening, CI gates, and query functionality. Live Graphviz SVG tests skip automatically when `dot` is not installed on `PATH` (while mocked subprocess tests always validate SVG rendering and timeouts), and symlink tests skip when OS privileges disallow symlink creation.
 
 The standalone Windows executable was additionally validated outside the repository environment, including:
 

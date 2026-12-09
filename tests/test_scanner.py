@@ -213,9 +213,9 @@ def test_scanner_nested_gitignore_limitation(tmp_path):
 def test_custom_excludes_overrides_legacy_defaults(tmp_path):
     from core.config import ScannerConfig
     
-    # By passing custom_excludes=[], we clear the legacy defaults (node_modules, build, etc.)
+    # By passing use_default_excludes=False and custom_excludes=[], we clear the legacy defaults
     # But mandatory safety exclusions (.git, .docswarm) still apply
-    config = ScannerConfig(custom_excludes=[])
+    config = ScannerConfig(use_default_excludes=False, custom_excludes=[])
     
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "module.js").write_text("x", encoding="utf-8")
@@ -242,7 +242,7 @@ def test_end_to_end_config_wiring(tmp_path):
     from core.config import load_config
     
     # 1. Create a config file that changes scanner behavior
-    yaml_content = "scanner:\n  custom_excludes: []\n  max_file_size_kb: 1\n"
+    yaml_content = "scanner:\n  use_default_excludes: false\n  custom_excludes: []\n  max_file_size_kb: 1\n"
     (tmp_path / ".docswarm.yaml").write_text(yaml_content, encoding="utf-8")
     
     (tmp_path / "node_modules").mkdir()

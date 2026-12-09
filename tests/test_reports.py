@@ -1,6 +1,7 @@
 import pytest
 import os
 import json
+import shutil
 from pathlib import Path
 import networkx as nx
 from core.models import GraphModel, FileNode, Dependency, AnalysisResult, ParsingReport
@@ -111,15 +112,39 @@ def test_graphviz_dot_export(tmp_path, dummy_data):
     # External edge 'ext' is NOT in DOT
     assert "ext" not in content
 
+@pytest.mark.skipif(shutil.which("dot") is None, reason="Graphviz 'dot' executable not installed on PATH")
 def test_graphviz_svg_success(tmp_path, dummy_data):
     """G. SVG rendering success."""
     result, nx_graph = dummy_data
     out_dir = tmp_path / ".docswarm"
     dot_path = GraphvizReporter.export_dot(result.graph, result.analysis, str(out_dir))
     
-    # We rely on system 'dot' being available as verified in prerequisite.
+    # We rely on system 'dot' being available when present.
     svg_path = GraphvizReporter.render_svg(dot_path, str(out_dir))
     assert os.path.exists(svg_path)
+
+def test_graphviz_svg_mocked_success(tmp_path, dummy_data):
+    """G2. SVG rendering succeeds with mocked subprocess and enforces timeout."""
+    result, _ = dummy_data
+    out_dir = tmp_path / ".docswarm"
+    dot_path = GraphvizReporter.export_dot(result.graph, result.analysis, str(out_dir))
+
+    with mock.patch("subprocess.run") as mock_run:
+        mock_run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+        svg_path = GraphvizReporter.render_svg(dot_path, str(out_dir))
+
+    assert svg_path.endswith("graph.svg")
+    assert mock_run.call_args.kwargs.get("timeout") == 30
+
+def test_graphviz_svg_timeout(tmp_path, dummy_data):
+    """H2. SVG rendering timeout raises RuntimeError."""
+    result, _ = dummy_data
+    out_dir = tmp_path / ".docswarm"
+    dot_path = GraphvizReporter.export_dot(result.graph, result.analysis, str(out_dir))
+
+    with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="dot", timeout=30)):
+        with pytest.raises(RuntimeError, match="timed out"):
+            GraphvizReporter.render_svg(dot_path, str(out_dir))
 
 def test_graphviz_svg_failure(tmp_path, dummy_data):
     """H. SVG rendering failure when Graphviz missing."""

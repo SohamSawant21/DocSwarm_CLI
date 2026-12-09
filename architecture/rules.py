@@ -38,7 +38,7 @@ class RuleEngine:
             ))
             
         # Rule B: Configurable Layer Violations
-        for u, v in nx_graph.edges():
+        for u, v in sorted(nx_graph.edges()):
             role_u = roles.get(u)
             role_v = roles.get(v)
             

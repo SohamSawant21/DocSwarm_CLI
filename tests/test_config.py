@@ -9,8 +9,10 @@ def test_default_config_preserves_v010():
     
     assert config.schema_version == "1.0"
     assert config.scanner.max_file_size_kb == 2048
-    assert len(config.scanner.custom_excludes) == 14
-    assert "node_modules" in config.scanner.custom_excludes
+    assert config.scanner.use_default_excludes is True
+    assert config.scanner.custom_excludes == []
+    assert len(config.scanner.get_effective_excludes()) == 14
+    assert "node_modules" in config.scanner.get_effective_excludes()
     
     assert len(config.roles) == 7
     assert config.roles[0].role_name == "Controller"
@@ -52,16 +54,28 @@ def test_load_valid_yaml_partial_scanner_max_size(tmp_path):
     config = load_config(tmp_path)
     
     assert config.scanner.max_file_size_kb == 4096
-    assert len(config.scanner.custom_excludes) == 14
+    assert len(config.scanner.get_effective_excludes()) == 14
 
 def test_load_valid_yaml_partial_scanner_excludes(tmp_path):
-    # Case B: scanner custom excludes
+    # Case B: scanner custom excludes extend defaults by default
     yaml_content = "scanner:\n  custom_excludes:\n    - generated\n    - tmp\n"
     (tmp_path / ".docswarm.yaml").write_text(yaml_content, encoding="utf-8")
     config = load_config(tmp_path)
     
     assert config.scanner.max_file_size_kb == 2048
+    assert config.scanner.use_default_excludes is True
     assert config.scanner.custom_excludes == ["generated", "tmp"]
+    effective = config.scanner.get_effective_excludes()
+    assert "node_modules" in effective
+    assert "generated" in effective
+    assert "tmp" in effective
+
+def test_load_valid_yaml_opt_out_default_excludes(tmp_path):
+    yaml_content = "scanner:\n  use_default_excludes: false\n  custom_excludes:\n    - generated\n"
+    (tmp_path / ".docswarm.yaml").write_text(yaml_content, encoding="utf-8")
+    config = load_config(tmp_path)
+    assert config.scanner.use_default_excludes is False
+    assert config.scanner.get_effective_excludes() == ["generated"]
 
 def test_load_valid_yaml_partial_roles_replacement(tmp_path):
     # Case C: roles replacement

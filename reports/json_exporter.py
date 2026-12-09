@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from core.models import AnalysisResult
+from architecture.analyzer import canonicalize_cycle
 
 class JSONExporter:
     @staticmethod
@@ -21,7 +22,10 @@ class JSONExporter:
             node_data["dependencies"] = sorted(node_data["dependencies"], key=lambda d: (d["target_id"], d["type"]))
             node_data["imports"] = sorted(node_data["imports"])
             
-        data["analysis"]["cycles"] = sorted([sorted(c) for c in data["analysis"]["cycles"]])
+        data["analysis"]["cycles"] = sorted(
+            [canonicalize_cycle(c) for c in data["analysis"]["cycles"]],
+            key=tuple,
+        )
         data["analysis"]["hotspots"] = sorted(data["analysis"]["hotspots"], key=lambda h: (h["node"], h["metric"]))
         data["analysis"]["violations"] = sorted(data["analysis"]["violations"], key=lambda v: (v["rule_id"], v["message"]))
         

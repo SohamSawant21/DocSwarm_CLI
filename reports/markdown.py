@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from core.models import GraphModel
-from architecture.analyzer import ArchitectureAnalysis
+from architecture.analyzer import ArchitectureAnalysis, canonicalize_cycle
 
 class MarkdownReporter:
     @staticmethod
@@ -47,9 +47,10 @@ class MarkdownReporter:
         if not analysis.cycles:
             lines.append("No circular dependencies detected.\n")
         else:
-            sorted_cycles = sorted([sorted(c) for c in analysis.cycles])
+            sorted_cycles = sorted([canonicalize_cycle(c) for c in analysis.cycles], key=tuple)
             for i, cycle in enumerate(sorted_cycles):
-                lines.append(f"{i+1}. `{'` -> `'.join(cycle)}`")
+                closed_cycle = cycle + [cycle[0]] if cycle else cycle
+                lines.append(f"{i+1}. `{' -> '.join(closed_cycle)}`")
             lines.append("")
             
         # Hotspots

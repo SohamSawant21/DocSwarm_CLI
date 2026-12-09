@@ -1,4 +1,6 @@
 import pytest
+import shutil
+from unittest import mock
 from typer.testing import CliRunner
 from cli.main import app
 import json
@@ -54,6 +56,7 @@ def test_inspect(tmp_path):
     assert "Inspection: a.py" in result.stdout
     assert "Fan-out" in result.stdout
 
+@pytest.mark.skipif(shutil.which("dot") is None, reason="Graphviz 'dot' executable not installed on PATH")
 def test_graph(tmp_path):
     (tmp_path / "a.py").write_text("import b", encoding="utf-8")
     runner.invoke(app, ["analyze", str(tmp_path)])
@@ -61,6 +64,29 @@ def test_graph(tmp_path):
     result = runner.invoke(app, ["graph", str(tmp_path)])
     assert result.exit_code == 0
     assert "DOT generated" in result.stdout
+
+def test_graph_mocked_success(tmp_path):
+    (tmp_path / "a.py").write_text("import b", encoding="utf-8")
+    runner.invoke(app, ["analyze", str(tmp_path)])
+
+    with mock.patch("reports.graphviz.subprocess.run") as mock_run:
+        mock_run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+        result = runner.invoke(app, ["graph", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "DOT generated" in result.stdout
+    assert "SVG generated" in result.stdout
+    mock_run.assert_called_once()
+
+def test_graph_mocked_missing_dot(tmp_path):
+    (tmp_path / "a.py").write_text("import b", encoding="utf-8")
+    runner.invoke(app, ["analyze", str(tmp_path)])
+
+    with mock.patch("reports.graphviz.subprocess.run", side_effect=FileNotFoundError):
+        result = runner.invoke(app, ["graph", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "SVG failed" in result.stdout
 
 def test_report(tmp_path):
     (tmp_path / "a.py").write_text("import b", encoding="utf-8")

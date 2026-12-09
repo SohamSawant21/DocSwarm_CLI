@@ -31,6 +31,14 @@ class ArchitectureAnalysis(BaseModel):
     role_classifications: Dict[str, RoleClassification]
     violations: List[RuleViolation]
 
+
+def canonicalize_cycle(cycle: List[str]) -> List[str]:
+    """Rotate a directed cycle to start at its lexicographically smallest node, preserving edge order."""
+    if not cycle:
+        return []
+    min_idx = min(range(len(cycle)), key=lambda i: cycle[i])
+    return cycle[min_idx:] + cycle[:min_idx]
+
 import fnmatch
 from core.config import RoleConfig, RuleConfig
 
@@ -85,13 +93,14 @@ class ArchitectureAnalyzer:
                 if idx >= 100:
                     analysis_state = "bounded"
                     break
-                cycles.append(cycle)
+                cycles.append(canonicalize_cycle(cycle))
+            cycles.sort(key=tuple)
         except Exception:
             cycles = []
             
         # 2. Fan-in / Fan-out
-        fan_in_map = {n: d for n, d in self.nx_graph.in_degree()}
-        fan_out_map = {n: d for n, d in self.nx_graph.out_degree()}
+        fan_in_map = {n: d for n, d in sorted_graph.in_degree()}
+        fan_out_map = {n: d for n, d in sorted_graph.out_degree()}
         
         metrics = Metrics(
             num_nodes=num_nodes,
@@ -103,8 +112,8 @@ class ArchitectureAnalyzer:
         
         # 3. Role Classification
         roles = {}
-        for node_id, node in self.domain_model.nodes.items():
-            roles[node_id] = self.role_classifier.classify(node)
+        for node_id in sorted(self.domain_model.nodes.keys()):
+            roles[node_id] = self.role_classifier.classify(self.domain_model.nodes[node_id])
             
         # 4. Hotspots (Heuristic: fan-in >= 5 OR fan-out >= 7)
         hotspots = []
@@ -116,7 +125,7 @@ class ArchitectureAnalyzer:
                 hotspots.append(Hotspot(node=n, metric="fan_out", value=fout, reason="High outgoing dependency count (>= 7)"))
                 
         # 5. Rule Evaluation
-        violations = self.rule_engine.evaluate(self.nx_graph, cycles, roles)
+        violations = self.rule_engine.evaluate(sorted_graph, cycles, roles)
         
         # 6. Health Score Calculation
         total_penalty = sum(v.penalty for v in violations)

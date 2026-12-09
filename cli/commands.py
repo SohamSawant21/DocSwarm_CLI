@@ -1,17 +1,15 @@
-import os
 import json
+import posixpath
 from pathlib import Path
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
 from core.models import GraphModel
-from scanner.scanner import WorkspaceScanner
-from parsers.registry import ParserRegistry
-from resolver.resolver import WorkspaceResolver
-from graph.builder import GraphBuilder
-from architecture.analyzer import ArchitectureAnalyzer, ArchitectureAnalysis
+from core.engine import AnalysisService
+from architecture.analyzer import ArchitectureAnalysis
 from reports.markdown import MarkdownReporter
 from reports.json_exporter import JSONExporter
 from reports.graphviz import GraphvizReporter
@@ -19,12 +17,18 @@ from reports.graphviz import GraphvizReporter
 app = typer.Typer(help="DocSwarm CLI for architecture analysis.")
 console = Console()
 
-from core.engine import AnalysisService
+
+def _normalize_file_id(file_arg: str) -> str:
+    return posixpath.normpath(file_arg.replace("\\", "/"))
+
 
 def get_workspace_dir(path: str) -> Path:
     target = Path(path).resolve()
     if not target.exists():
         console.print(f"[red]Error: Target path '{target}' does not exist.[/red]")
+        raise typer.Exit(code=1)
+    if not target.is_dir():
+        console.print(f"[red]Error: Target path '{target}' is not a directory.[/red]")
         raise typer.Exit(code=1)
     return target
 
@@ -52,12 +56,26 @@ def load_graph_json(target: Path) -> tuple[GraphModel, ArchitectureAnalysis]:
         domain_model = GraphModel.model_validate(data["graph"])
         analysis = ArchitectureAnalysis.model_validate(data["analysis"])
         return domain_model, analysis
-    except KeyError as e:
-        console.print(f"[red]Malformed artifact: missing required field {e}[/red]")
+    except (KeyError, TypeError, ValidationError) as e:
+        console.print(f"[red]Malformed artifact: invalid or incomplete graph.json ({e}). Please run 'docswarm analyze' again.[/red]")
         raise typer.Exit(code=1)
 
 @app.command("analyze")
-def analyze(path: str = typer.Argument(".")):
+def analyze(
+    path: str = typer.Argument("."),
+    fail_on_violations: bool = typer.Option(
+        False,
+        "--fail-on-violations",
+        help="Exit with non-zero status if architectural rule violations are detected.",
+    ),
+    min_health: int | None = typer.Option(
+        None,
+        "--min-health",
+        min=0,
+        max=100,
+        help="Exit with non-zero status if health score falls below this threshold.",
+    ),
+):
     """
     Run the complete architecture analysis pipeline.
     """
@@ -141,6 +159,16 @@ def analyze(path: str = typer.Argument(".")):
     if svg_status != "Generated":
         console.print(f"[yellow]SVG Status: {svg_status}[/yellow]")
 
+    gate_failures = []
+    if fail_on_violations and len(analysis.violations) > 0:
+        gate_failures.append(f"{len(analysis.violations)} architectural violation(s) detected")
+    if min_health is not None and analysis.health_score < min_health:
+        gate_failures.append(f"health score {analysis.health_score}/100 is below minimum {min_health}/100")
+
+    if gate_failures:
+        console.print(f"[red]CI Gate Failed: {'; '.join(gate_failures)}.[/red]")
+        raise typer.Exit(code=1)
+
 @app.command("deps")
 def deps(file: str = typer.Argument(...), path: str = typer.Argument(".")):
     """
@@ -149,8 +177,8 @@ def deps(file: str = typer.Argument(...), path: str = typer.Argument(".")):
     target = get_workspace_dir(path)
     domain_model, _ = load_graph_json(target)
 
-    # Normalize path separators for lookups
-    file_id = Path(file).as_posix()
+    # Normalize path separators and leading relative segments for lookups
+    file_id = _normalize_file_id(file)
 
     if file_id not in domain_model.nodes:
         console.print(f"[red]Error: File '{file_id}' not found in the graph.[/red]")
@@ -189,8 +217,8 @@ def inspect(file: str = typer.Argument(...), path: str = typer.Argument(".")):
     target = get_workspace_dir(path)
     domain_model, analysis = load_graph_json(target)
 
-    # Normalize path separators for lookups
-    file_id = Path(file).as_posix()
+    # Normalize path separators and leading relative segments for lookups
+    file_id = _normalize_file_id(file)
 
     if file_id not in domain_model.nodes:
         console.print(f"[red]Error: File '{file_id}' not found in the graph.[/red]")

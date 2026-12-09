@@ -53,10 +53,13 @@ class GraphvizReporter:
                 ["dot", "-Tsvg", dot_path, "-o", str(svg_path)],
                 capture_output=True,
                 text=True,
-                check=True
+                check=True,
+                timeout=30,
             )
             return str(svg_path)
         except FileNotFoundError:
             raise RuntimeError("Graphviz 'dot' executable not found on PATH. Please ensure Graphviz is installed.")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Graphviz rendering timed out after 30 seconds.")
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"Graphviz rendering failed:\n{e.stderr}")

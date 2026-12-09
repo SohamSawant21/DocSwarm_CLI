@@ -54,7 +54,20 @@ class WorkspaceScanner:
         self.skipped_oversized: List[str] = []
         self.spec: Optional[pathspec.PathSpec] = None
 
+    @staticmethod
+    def _read_gitignore_lines(gitignore_path: Path) -> List[str]:
+        raw = gitignore_path.read_bytes()
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw.decode("utf-16", errors="replace")
+        elif raw.startswith(b"\xef\xbb\xbf"):
+            text = raw.decode("utf-8-sig", errors="replace")
+        else:
+            text = raw.decode("utf-8", errors="replace")
+        return text.splitlines()
+
     def scan(self, target_path: str) -> List[FileNode]:
+        self.skipped_binary = []
+        self.skipped_oversized = []
         target = Path(target_path)
         
         if not target.exists():
@@ -67,12 +80,11 @@ class WorkspaceScanner:
         gitignore_path = target / ".gitignore"
         gitignore_patterns = []
         if gitignore_path.exists():
-            with open(gitignore_path, "r", encoding="utf-8") as f:
-                gitignore_patterns = f.read().splitlines()
+            gitignore_patterns = self._read_gitignore_lines(gitignore_path)
                 
-        # 2. Combine with custom_excludes
+        # 2. Combine with effective excludes
         # We don't include MANDATORY_IGNORES in pathspec because we handle them at the directory entry level for speed
-        combined_patterns = gitignore_patterns + self.config.custom_excludes
+        combined_patterns = gitignore_patterns + self.config.get_effective_excludes()
         self.spec = pathspec.PathSpec.from_lines('gitignore', combined_patterns)
             
         return self._traverse_directory(target)
