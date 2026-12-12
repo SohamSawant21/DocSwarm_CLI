@@ -79,7 +79,7 @@ def test_json_exporter(tmp_path, dummy_data):
     
     assert data["artifact_schema_version"] == "1.1"
     assert data["analysis_state"] == "complete"
-    assert data["docswarm_version"] == "0.2.0"
+    assert data["docswarm_version"] == "0.3.0"
     
     # Prove the exact legacy graph structure is intact
     assert "nodes" in data["graph"]

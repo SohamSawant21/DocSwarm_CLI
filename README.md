@@ -61,7 +61,7 @@ Open a new PowerShell window afterward so the updated `PATH` is available.
 
 ### Option 2: Direct Executable
 
-Download `docswarm.exe` from the [GitHub Release v0.2.0](https://github.com/SohamSawant21/DocSwarm_CLI/releases/tag/v0.2.0).
+Download `docswarm.exe` from the [GitHub Release v0.3.0](https://github.com/SohamSawant21/DocSwarm_CLI/releases/tag/v0.3.0).
 
 No Python installation or virtual environment is required for the standalone executable.
 
@@ -104,7 +104,7 @@ After analysis, DocSwarm creates a `.docswarm/` directory inside the target work
 
 # Configuration
 
-DocSwarm v0.2.0 supports workspace-level configuration through:
+DocSwarm v0.3.0 supports workspace-level configuration through:
 
 ```text
 .docswarm.yaml
@@ -485,7 +485,7 @@ DocSwarm generates:
 
 Machine-readable serialized architecture data containing the graph, analysis results, metadata, and artifact schema information.
 
-The v0.2.0 artifact schema is:
+The v0.3.0 artifact schema is:
 
 ```text
 artifact_schema_version: 1.1
@@ -523,7 +523,7 @@ Standard OASIS SARIF 2.1.0 findings report generated completely offline for rule
 
 # Artifact Compatibility
 
-DocSwarm v0.2.0 uses artifact schema version `1.1`.
+DocSwarm v0.3.0 uses artifact schema version `1.1`.
 
 Commands that consume existing artifacts validate the artifact before processing it.
 
@@ -700,6 +700,23 @@ pyinstaller docswarm.spec
 ---
 
 # Release Information
+
+## DocSwarm CLI v0.3.0
+
+**Theme:** Impact Analysis, Offline Diffing, and CI/IDE Integration
+
+v0.3.0 extends the v0.2.0 foundation with:
+
+- Local reverse-dependency blast-radius analysis through `docswarm impact` (`--max-depth`, `--json`)
+- Offline architectural snapshot diffing through `docswarm diff` (`--fail-on-regression`, `--json`)
+- Deterministic OASIS SARIF 2.1.0 reporting (`.docswarm/results.sarif` and `--sarif <path>` in `analyze` and `report`)
+- Preserved directed cycle ordering and canonicalization
+- HTML report XSS escaping and role convergence fixes
+- UTF-16 `.gitignore` handling and clean `custom_excludes` merging
+- Explicit JSX/TSX parser registration
+- Artifact-first CI gate execution in `docswarm analyze`
+
+The Windows executable is available from the [GitHub Release v0.3.0](https://github.com/SohamSawant21/DocSwarm_CLI/releases/tag/v0.3.0).
 
 ## DocSwarm CLI v0.2.0
 

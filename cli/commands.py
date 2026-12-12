@@ -51,7 +51,7 @@ def load_analysis_result(artifact_path: Path) -> AnalysisResult:
 
     schema_version = data.get("artifact_schema_version")
     if not schema_version or schema_version == "1.0":
-        console.print("[red]Artifact schema version 1.0 is not supported in v0.2.0. Please run 'docswarm analyze' to upgrade.[/red]")
+        console.print("[red]Artifact schema version 1.0 is not supported in v0.3.0. Please run 'docswarm analyze' to upgrade.[/red]")
         raise typer.Exit(code=1)
     elif schema_version != "1.1":
         console.print("[red]Unsupported artifact schema version. Please upgrade docswarm.[/red]")
@@ -63,7 +63,7 @@ def load_analysis_result(artifact_path: Path) -> AnalysisResult:
         parsing_report = ParsingReport.model_validate(data.get("parsing_report") or {})
         return AnalysisResult(
             artifact_schema_version=schema_version,
-            docswarm_version=str(data.get("docswarm_version", "0.2.0")),
+            docswarm_version=str(data.get("docswarm_version", "0.3.0")),
             analysis_state=str(data.get("analysis_state", analysis.analysis_state)),
             graph=domain_model,
             analysis=analysis,
